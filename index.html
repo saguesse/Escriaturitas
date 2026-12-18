@@ -791,6 +791,25 @@ h4.hot { background: #ffe0a8; color: #8a4300; }
 #cap.beast-mode .kw-beast,#cap.beast-mode .kw-big{color:#ff8a7a;background:rgba(232,96,74,.22)}#cap.beast-mode .kw-word{color:#9fc0ff;background:rgba(120,160,255,.18)}#cap.beast-mode .kw-tower{color:#ffd27a}#cap.beast-mode .kw-crew{color:#8fe0b0}
 
 .nm{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.nm input{flex:1 1 160px;font:inherit;font-weight:700;padding:8px 12px;border-radius:12px;border:2px solid #3a2418;background:#fff;color:#3a2418}.nm .btn{flex:0 0 auto}
+
+.hint{display:none;margin-top:8px;padding:6px 10px;border-radius:10px;background:#fbd5d9;color:#8a1f2b;font-weight:700;font-size:13px}.hint.on{display:block;animation:shk .35s}@keyframes shk{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.spoil{display:inline-block;max-width:100%;cursor:pointer;vertical-align:top;outline-offset:3px}
+.spoil .sw{display:inline-block;padding:0 8px;border-radius:8px;background:rgba(255,255,255,.22);filter:blur(8px);transition:filter .18s;user-select:none}
+.spoil small{display:block;font-size:11.5px;font-weight:600;margin-top:2px}
+.spoil.on .sw,.spoil:focus-visible .sw{filter:none;user-select:auto}.spoil.on small,.spoil:focus-visible small{visibility:hidden}
+@media(hover:hover){.spoil:hover .sw{filter:none}.spoil:hover small{visibility:hidden}}
+
+#bx{perspective:1100px}
+.card{transition:transform .2s,box-shadow .2s}
+.card:hover{transform:translateY(-4px) rotate(-.4deg);box-shadow:0 10px 0 rgba(0,0,0,.18),0 0 22px rgba(255,255,255,.4)}
+.card.flip{animation:cflip .6s cubic-bezier(.2,.8,.2,1)}
+@keyframes cflip{from{transform:rotateY(-95deg) translateY(24px);opacity:0}60%{opacity:1}to{transform:none}}
+.card.ok-p{animation:okp .65s ease-out}
+@keyframes okp{0%{box-shadow:0 5px 0 rgba(0,0,0,.18),0 0 0 0 rgba(255,215,64,.9)}45%{transform:scale(1.05);box-shadow:0 5px 0 rgba(0,0,0,.18),0 0 0 14px rgba(43,200,110,.4),0 0 34px 10px rgba(255,215,64,.85)}100%{transform:scale(1);box-shadow:0 5px 0 rgba(0,0,0,.18),0 0 0 26px rgba(43,200,110,0)}}
+.card.bad-s{animation:badshk .45s}
+@keyframes badshk{15%{transform:translateX(-9px) rotate(-1.5deg)}35%{transform:translateX(8px) rotate(1.2deg)}55%{transform:translateX(-6px)}75%{transform:translateX(4px)}}
+@media(prefers-reduced-motion:reduce){.card.flip,.card.ok-p,.card.bad-s{animation:none}.card:hover{transform:none}}
 </style>
 </head>
 <body>
@@ -1148,8 +1167,9 @@ function draw(deck, minR) {
 }
 function lcard(i) {
   const L = LT[i.sec][0] && i.lab;
-  const q = ['Escribe una palabra que empiece con la letra ' + L + '.', 'Escribe una palabra que contenga la letra ' + L + '.', 'Di un sustantivo o un verbo con la letra ' + L + '.'][Math.random() * 3 | 0];
-  return { t: 'L', r: 2, b: 0, q, a: '', deck: 'l' };
+  const k = L == 'RR' ? 1 + (Math.random() * 2 | 0) : Math.random() * 3 | 0;
+  const q = ['Escribe una palabra que empiece con la letra ' + L + '.', 'Escribe una palabra que contenga la letra ' + L + '.', 'Di un sustantivo o un verbo con la letra ' + L + '.'][k];
+  return { t: 'L', r: 2, b: 0, q, a: '', deck: 'l', v: [k ? 'c' : 's', L, k == 2] };
 }
 function reward(p, c) {
   if (c.deck == 'r') return [4, false];
@@ -1202,27 +1222,108 @@ function beginFirstTurn() {
 function turn() {
   upd();
   const p = cu();
-  if (p.trapped) return open({ p, save: p, c: draw('r', 0), rescue: 1 });
+  clearTimeout(G.tm); clearTimeout(hintT);
+  if (p.trapped) {
+    if (p.skip && G.players.some(q => !q.trapped)) { p.skip = false; msg('⛓ ' + p.name + ' sigue encarcelado y pierde este turno.'); return fin(); }
+    p.skip = false;
+    return open({ p, save: p, c: draw('r', 0), rescue: 1 });
+  }
   const [l, i] = loc(p), n = info(l, i);
   open({ p, c: n.t == 'L' ? lcard(n) : draw(n.d, l > 1 || p.step > 24 ? 2 : 0) });
 }
 function open(x) { x.st = 0; G.x = x; rend(); }
 const esc = t => String(t).replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m]));
 const ov = h => { const o = $('#ov'); o.innerHTML = h || ''; o.style.display = h ? 'grid' : 'none'; };
+
+// ---- Validación automática de respuestas
+const NZ = s => String(s).toLowerCase().replace(/ñ/g, '\u0001').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0001/g, 'ñ').replace(/\s+/g, ' ').trim();
+const toks = t => NZ(t).split(/[\s,;.]+/).filter(w => w && w != 'y');
+const VERBS = new Set(`abrazar abrir acabar aceptar acercar acordar acostar actuar adivinar admirar agarrar agradecer ahorrar alcanzar alegrar almorzar alzar amar andar anotar apagar aparecer aplaudir apoyar aprender apretar arreglar arrancar asustar atrapar avanzar ayudar bailar bajar bañar barrer beber besar bordar borrar botar brillar buscar caer calentar caminar cambiar cantar cargar cavar cazar celebrar cenar cerrar charlar cocinar coger colgar colorear comenzar comer compartir comprar comprender conducir conocer construir contar contestar correr cortar crear crecer creer cruzar cuidar curar dar deber decidir decir dejar demostrar desayunar descansar descubrir desear despertar dibujar dividir doblar dormir durar elegir empezar empujar encender encontrar enseñar entender entrar enviar escalar escapar escoger esconder escribir escuchar esperar estudiar explicar explorar fabricar festejar firmar formar ganar gastar girar gritar guardar guiar gustar haber hablar hacer hallar helar herir huir imaginar intentar inventar invitar ir jugar juntar lanzar lavar leer levantar liberar limpiar llamar llegar llenar llevar llorar llover lograr luchar mandar manejar mirar mojar montar morder morir mostrar mover nacer nadar necesitar nevar nombrar notar obedecer observar ocultar ocurrir odiar oír oler olvidar organizar pagar parar parecer partir pasar patinar pedir pegar peinar pensar perder permitir pertenecer pesar pescar pintar pisar planear plantar platicar poder poner practicar preguntar preparar presentar prestar probar proteger pulir quedar quemar querer quitar rascar reaccionar recibir recoger recordar recorrer reír remar repetir resolver responder respirar rescatar rodar rogar romper saber sacar sacudir salir saltar saludar salvar secar seguir sembrar sentar sentir señalar separar ser servir silbar sonar sonreír soñar subir sufrir surgir tapar temer tener terminar tirar tocar tomar trabajar traer tragar tratar trepar unir usar vencer vender venir ver vestir viajar visitar vivir volar volver`.split(/\s+/).map(NZ));
+const isVerb = w => VERBS.has(w);
+const plaus = w => /[aeiouü]/.test(w) && !/(.)\1\1/.test(w) && !/[^aeiouñ]{5,}/.test(w) && !/^[^aeiouñ]{3,}/.test(w) && w.length <= 25;
+function ruleOf(c) {
+  const q = c.q; let m;
+  if (c.v) {
+    const [k, L, cat] = c.v, l = NZ(L);
+    return t => {
+      const w = toks(t); if (!w.length) return ['Escribe una palabra para continuar.'];
+      if (w.length > 1 || /[^\p{L}-]/u.test(t.trim())) return ['Escribe solo una palabra, con letras.'];
+      if (w[0].length < 2) return ['Esa palabra es muy corta.'];
+      if (!(k == 's' ? w[0].startsWith(l) : w[0].includes(l))) return [`La palabra debe ${k == 's' ? 'empezar con' : 'contener'} ${L}.`];
+      if (!plaus(w[0])) return ['Esa no parece una palabra. Revísala.'];
+      return cat && !isVerb(w[0]) ? { soft: `¿“${esc(t.trim())}” es un sustantivo o un verbo?` } : 0;
+    };
+  }
+  if (m = q.match(/^¿Cómo se escribe (\p{L}+)\?/u)) { const w = m[1].toLowerCase(); return t => !t.trim() ? ['Escribe la palabra para continuar.'] : t.trim().toLowerCase() == w ? 0 : ['Revisa la ortografía y los acentos.']; }
+  if (m = q.match(/sílaba (\p{L}{2}), (\p{L}{2}) y (\p{L}{2})/u)) {
+    const sy = m.slice(1).map(NZ);
+    return t => {
+      const w = toks(t); if (w.length < 3) return ['Escribe 3 palabras, una con cada sílaba.'];
+      const bad = w.find(x => !plaus(x)); if (bad) return [`“${bad}” no parece una palabra.`];
+      const u = new Set(); for (const s of sy) { const i = w.findIndex((x, j) => !u.has(j) && x.includes(s)); if (i < 0) return [`Falta una palabra con ${s.toUpperCase()}.`]; u.add(i); }
+      return 0;
+    };
+  }
+  if (m = q.match(/Escribe (\d) acciones que comiencen con la letra (\p{L})/u)) {
+    const n = +m[1], l = NZ(m[2]);
+    return t => {
+      const w = toks(t); if (w.length < n) return [`Escribe ${n} acciones.`];
+      const a = w.slice(0, n); if (!a.every(x => x.startsWith(l))) return [`Todas deben empezar con ${m[2]}.`];
+      return a.every(isVerb) ? 0 : { soft: `¿“${esc(a.join(', '))}” son acciones (verbos)?` };
+    };
+  }
+  if (/verbo en infinitivo/.test(q)) return t => {
+    const w = toks(t); if (!w.length) return ['Escribe un verbo para continuar.'];
+    if (w.length > 1) return ['Escribe solo un verbo.'];
+    if (isVerb(w[0])) return 0;
+    if (!/(ar|er|ir)$/.test(w[0]) || w[0].length < 3) return ['Debe ser un verbo terminado en AR, ER o IR.'];
+    return { soft: `¿“${esc(t.trim())}” es un verbo en infinitivo?` };
+  };
+  if (m = q.match(/rime con (\p{L}+)/u)) {
+    const base = NZ(m[1]), end = base.slice(-2);
+    return t => { const w = toks(t); if (!w.length) return ['Escribe una palabra para continuar.']; return w.length == 1 && w[0] != base && w[0].length > 2 && w[0].endsWith(end) && plaus(w[0]) ? 0 : [`Debe rimar con ${m[1]} (terminar en -${end}).`]; };
+  }
+  if (/sustantivo propio/.test(q)) return t => !t.trim() ? ['Escribe un nombre para continuar.'] : !/^\p{Lu}/u.test(t.trim()) ? ['Un nombre propio empieza con mayúscula.'] : { soft: `¿“${esc(t.trim())}” es un nombre propio (persona, lugar o marca)?` };
+  return null;
+}
+function exactOk(c, t) {
+  if (!c.a || /^Ej|ejemplo/.test(c.a)) return false;
+  const n = NZ(t); if (!n) return false;
+  const sy = c.a.match(/\((\d)\)/); if (sy) return n == sy[1] || ({ uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 })[n] == +sy[1];
+  const cl = x => x.replace(/\(.*?\)/g, '').split(' ').filter(w => !/^(es|son|el|la|los|las|un|una|de|del|se|llama)$/.test(w)).join(' ').trim();
+  return cl(n) == cl(NZ(c.a));
+}
+function check(c, t) {
+  const r = ruleOf(c);
+  if (r) { const e = r(t); return !e ? { ok: true } : e.soft ? { ok: 'soft', n: e.soft } : { ok: false, m: e[0] }; }
+  return exactOk(c, t) ? { ok: true } : null;
+}
+let hintT;
+function warn(m) { const h = $('#hint'); if (!h) return; h.textContent = m; h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => h.classList.remove('on'), 3800); const a = $('#ans'); a && a.focus(); }
+function submitA() {
+  const x = G.x, a = $('#ans'); x.t = a ? a.value.trim() : '';
+  const r = check(x.c, x.t);
+  if (r && r.ok === false) return warn(r.m);
+  if (r && r.ok === 'soft') { x.note = r.n; x.st = 1; return rend(); }
+  if (r) { msg('✓ Auto-confirmada: “' + esc(x.t) + '”'); return x.who ? passRes(1) : okA(); }
+  x.st = 1; rend();
+}
+const SPO = /(adivinar[^:]*:)\s*(.+)$/;
+const qh = q => q.replace(SPO, (m, pre, w) => `${pre} <span class="spoil" tabindex="0" role="button" aria-label="Palabra oculta. Haz clic para verla" onclick="this.classList.toggle('on')"><span class="sw">${esc(w)}</span><small>👁 Mantén el cursor o toca para ver la palabra</small></span>`);
 function rend() {
   const x = G.x, c = x.c, p = x.p, who = x.who, [rw, opp] = reward(p, c), ic = c.deck == 'l' ? 'Aa' : ico(c.deck, 58);
-  let h = `<div class="turnbar">${x.save ? `<div class="save" title="Atrapado: ${x.save.name}">${av(x.save.cr, 44)}<i>🔒</i></div>` : ''}${x.save == p ? '' : av(p.cr, 40)}<div><small>${x.rescue ? (x.save == p ? 'Turno de · puede salvarse' : 'Turno de · salva a ' + x.save.name) : 'Turno de'}</small><b>${p.name}</b></div>${who ? `<div class="pass">→ ${av(who.cr, 26)}<b>${who.name}</b></div>` : ''}</div>`;
-  h += `<article class="card ${c.deck}"><span class="ci">${ic}</span><header><span class="ct">${TN[c.t]}${x.rescue ? ' · RESCATE' : ''}</span><div class="bd">${x.rescue ? '<em>' + (x.save == p ? 'Libérate' : 'Salva a ' + x.save.name) + '</em>' : (c.deck == 'l' ? `<em>+${rw} casilla${rw > 1 ? 's' : ''}</em>` : '<em>Todos +' + rw + '</em>')}${c.b && !x.rescue ? `<em class="be">${c.deck == 'r' ? 'Si fallas: la Bestia aparece 1 casilla detrás de ti' : '+' + c.b + ' Bestia si fallas'}</em>` : ''}</div></header><p class="q">${c.q}</p>${opp && !x.rescue ? '<div class="warn">☀️↔❄️ Clima opuesto: avance debilitado (−50%)</div>' : ''}</article>`;
+  let h = `<div class="turnbar">${x.save ? `<div class="save" title="Encarcelado: ${x.save.name}">${av(x.save.cr, 44)}<i>🔒</i></div>` : ''}${x.save == p ? '' : av(p.cr, 40)}<div><small>${x.rescue ? (x.save == p ? 'Turno de · puede salvarse' : 'Turno de · salva a ' + x.save.name) : 'Turno de'}</small><b>${p.name}</b></div>${who ? `<div class="pass">→ ${av(who.cr, 26)}<b>${who.name}</b></div>` : ''}</div>`;
+  h += `<article class="card ${c.deck}${x.shown ? '' : ' flip'}"><span class="ci">${ic}</span><header><span class="ct">${TN[c.t]}${x.rescue ? ' · RESCATE' : ''}</span><div class="bd">${x.rescue ? '<em>' + (x.save == p ? 'Libérate' : 'Salva a ' + x.save.name) + '</em>' : (c.deck == 'l' ? `<em>+${rw} casilla${rw > 1 ? 's' : ''}</em>` : '<em>Todos +' + rw + '</em>')}${c.b && !x.rescue ? `<em class="be">${c.deck == 'r' ? 'Si fallas: la Bestia aparece 1 casilla detrás de ti' : '+' + c.b + ' Bestia si fallas'}</em>` : ''}</div></header><p class="q">${qh(c.q)}</p>${opp && !x.rescue ? '<div class="warn">☀️↔❄️ Clima opuesto: avance debilitado (−50%)</div>' : ''}</article>`;
   if (!x.st) {
-    const dr = c.deck == 'o';
-    h += dr ? `<div class="draw"><canvas id="cv" width="600" height="360" aria-label="Lienzo para dibujar tu respuesta"></canvas><div class="tools">${['#3a2418', '#E8604A', '#4F72C8', '#2b8f58'].map((k, i) => `<button style="background:${k}" class="${i ? '' : 'on'}" aria-label="Color ${i + 1}" onclick="pen(this,'${k}')"></button>`).join('')}<button class="w" onclick="pen(this,'')">Borrador</button><button class="w" onclick="wipe()">Limpiar</button></div></div>` : `<label class="lb" for="ans">Tu respuesta <span>(opcional, para anotarla)</span></label><input type="text" id="ans" autocomplete="off" placeholder="Escribe aquí…" value="${esc(x.t || '')}" onkeydown="if(event.key=='Enter'){G.x.t=this.value;G.x.st=1;rend()}">`;
-    h += `<div class="acts"><button class="btn pri" onclick="G.x.t=$('#ans')?.value;G.x.st=1;rend()">Responder</button>` + (!x.rescue && !who ? `<button class="btn ghost" onclick="passQ()">Pasar a un compañero</button><button class="btn dng" onclick="plant()">Rendirse · Bestia +2</button>` : '') + '</div>';
+    const sr = !!ruleOf(c), dr = c.deck == 'o' && !sr && (!c.a || /^Ej|ejemplo/.test(c.a));
+    h += dr ? `<div class="draw"><canvas id="cv" width="600" height="360" aria-label="Lienzo para dibujar tu respuesta"></canvas><div class="tools">${['#3a2418', '#E8604A', '#4F72C8', '#2b8f58'].map((k, i) => `<button style="background:${k}" class="${i ? '' : 'on'}" aria-label="Color ${i + 1}" onclick="pen(this,'${k}')"></button>`).join('')}<button class="w" onclick="pen(this,'')">Borrador</button><button class="w" onclick="wipe()">Limpiar</button></div></div>` : `<label class="lb" for="ans">Tu respuesta <span>(${sr ? 'se valida sola' : 'opcional, para anotarla'})</span></label><input type="text" id="ans" autocomplete="off" placeholder="Escribe aquí…" value="${esc(x.t || '')}" oninput="${sr ? "$('#go').disabled=!this.value.trim()" : ''}" onkeydown="if(event.key=='Enter'&&!$('#go').disabled)submitA()"><div class="hint" id="hint" role="alert"></div>`;
+    h += `<div class="acts"><button class="btn pri" id="go" ${sr && !(x.t || '').trim() ? 'disabled' : ''} onclick="submitA()">Responder</button>` + (!who ? `<button class="btn ghost" onclick="passQ()">Pasar a un compañero</button>${x.rescue ? '' : '<button class="btn dng" onclick="plant()">Rendirse · Bestia +2</button>'}` : '') + '</div>';
   } else {
-    h += `<div class="ans">${x.img ? `<div><small>Tu dibujo</small><img class="dib" src="${x.img}" alt="Tu dibujo"></div>` : ''}${x.t ? `<div><small>Tu respuesta</small><b>${esc(x.t)}</b></div>` : ''}<div><small>Respuesta esperada</small><b>${c.a || 'Libre: el grupo decide si cumplió el reto.'}</b></div></div><div class="acts">` + (who ? `<button class="btn ok" onclick="passRes(1)">✔ Sabe</button><button class="btn bad" onclick="passRes(0)">✘ No sabe</button>` : `<button class="btn ok" onclick="okA()">✔ Acertó</button><button class="btn bad" onclick="badA()">✘ Falló</button>`) + '</div>';
+    h += `<div class="ans">${x.img ? `<div><small>Tu dibujo</small><img class="dib" src="${x.img}" alt="Tu dibujo"></div>` : ''}${x.t ? `<div><small>Tu respuesta</small><b>${esc(x.t)}</b></div>` : ''}${x.note ? `<div><small>Falta confirmar</small><b>${x.note}</b></div>` : `<div><small>Respuesta esperada</small><b>${c.a || 'Libre: el grupo decide si cumplió el reto.'}</b></div>`}</div><div class="acts">` + (who ? `<button class="btn ok" onclick="passRes(1)">✔ Sabe</button><button class="btn bad" onclick="passRes(0)">✘ No sabe</button>` : `<button class="btn ok" onclick="okA()">✔ Acertó</button><button class="btn bad" onclick="badA()">✘ Falló</button>`) + '</div>';
   }
-  show(h); pad();
+  x.shown = 1; show(h); pad();
   if (!x.st) sfx('card');
-  if (!x.st && innerWidth > 1000) { const a = $('#ans'); a && a.focus({ preventScroll: true }); }
+  if (!x.st) requestAnimationFrame(() => { const a = $('#ans'); a && a.focus({ preventScroll: true }); });
 }
 let ink = '#3a2418';
 function pen(b, k) { ink = k; b.parentNode.querySelectorAll('button').forEach(e => e.classList.toggle('on', e == b)); }
@@ -1238,31 +1339,62 @@ function pad() {
   v.onpointerup = v.onpointercancel = () => { if (on) { on = 0; x.img = v.toDataURL(); } };
 }
 const gap = (a, b) => { const [l, i] = loc(a), [m, j] = Array.isArray(b) ? b : loc(b), d = Math.abs(i - j); return l == m ? Math.min(d, N[l] - d) : 100 * Math.abs(l - m); };
-function rescue(t) { const f = G.players.filter(q => !q.trapped).sort((a, b) => gap(a, t) - gap(b, t))[0]; open({ p: f, save: t, c: draw('r', 0), rescue: 1 }); }
 function free(q) {
-  q.trapped = false; q.warp = true; if (!G.bAwake) return;
-  const b = bloc(G.bPos), cap = [24, 36, 43][G.wall], s0 = secOf(q), d0 = gap(q, b);
+  q.trapped = false; q.skip = false;
+  const cap = [24, 36, 43][G.wall], s0 = secOf(q);
   for (let s = q.step + 1; s < cap && s <= q.step + 24; s++) {
-    const t = { cr: q.cr, step: s };
-    if (secOf(t) != s0 && gap(t, b) > d0) { q.step = s; msg('🌿 ' + q.name + ' reaparece en ' + SEC[secOf(q)][0] + ', lejos de la Bestia.'); return; }
+    if (secOf({ cr: q.cr, step: s }) != s0) { q.step = s; q.warp = true; msg('🌿 ' + q.name + ' salta a ' + SEC[secOf(q)][0] + ', la primera casilla del siguiente bioma.'); return; }
   }
 }
-const show = h => { $('#bx').innerHTML = h; if (innerWidth <= 1000) $('#m').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
-const hide = () => { $('#bx').innerHTML = `<div class="idle"><div class="backs"><i class="cb b">${ico("b", 34)}</i><i class="cb o">${ico("o", 34)}</i><i class="cb r">${ico("r", 34)}</i></div><b>Las tarjetas aparecen aquí</b></div>`; };
-function okA() { sfx('ok'); const x = G.x, p = x.p; if (x.rescue) { msg('🔓 ' + p.name + (x.save == p ? ' se liberó.' : ' salvó a ' + x.save.name + '.')); free(x.save); } else gain(p); fin(); }
+const tpos = q => { const [l, i] = loc(q, q.vis); return l ? cellXY(l, i) : null; };
+function escape(q) {
+  const P = tpos(q), cg = $('#t' + G.players.indexOf(q) + ' .cage');
+  if (cg) cg.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.7) rotate(9deg)', opacity: 0 }], { duration: 420, easing: 'ease-out' });
+  if (P) { flashScreen('#FFF4C2', .35, 300); sfx('chime'); boom(P[0], P[1], '#FFD23F', 3.4); spark(P[0], P[1], ['#fff', '#ffd23f', '#ff9a3d'], 18, 62); }
+  free(q);
+}
+function release(q) {
+  q.trapped = false; q.skip = false;
+  const P = tpos(q); if (!P) return;
+  sfx('chime'); boom(P[0], P[1], '#4fc3f7', 3); setTimeout(() => boom(P[0], P[1], '#fff', 4.4), 180);
+  const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  t.setAttribute('x', P[0]); t.setAttribute('y', P[1] - 20); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', 30); t.textContent = '🛟';
+  $('#tkl').append(t);
+  t.animate([{ transform: 'translateY(0) scale(.4)', opacity: 0 }, { transform: 'translateY(-22px) scale(1.2)', opacity: 1, offset: .4 }, { transform: 'translateY(-48px) scale(1)', opacity: 0 }], { duration: 1000 }).onfinish = () => t.remove();
+}
+async function verdict(good) {
+  const c = $('#bx .card'); if (!c) return;
+  $('#bx').style.pointerEvents = 'none'; c.classList.add(good ? 'ok-p' : 'bad-s'); await sl(good ? 650 : 450);
+}
+const show = h => { $('#bx').style.pointerEvents = ''; $('#bx').innerHTML = h; if (innerWidth <= 1000) $('#m').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+const hide = () => { $('#bx').style.pointerEvents = ''; $('#bx').innerHTML = `<div class="idle"><div class="backs"><i class="cb b">${ico("b", 34)}</i><i class="cb o">${ico("o", 34)}</i><i class="cb r">${ico("r", 34)}</i></div><b>Las tarjetas aparecen aquí</b></div>`; };
+async function okA() {
+  sfx('ok'); const x = G.x, p = x.p; await verdict(1);
+  if (x.rescue) { msg('🔓 ' + p.name + ' se liberó.'); escape(p); } else gain(p);
+  fin();
+}
 function gain(p) { const c = G.x.c; if (c.deck != 'l') { const [w] = reward(p, c); msg('✔ ' + p.name + ' acertó: ¡todos los libres avanzan +' + w + '!'); G.players.filter(q => !q.trapped).forEach(q => move(q, w)); return; } const [rw] = reward(p, c); msg('✔ ' + p.name + ' avanza +' + rw); move(p, rw); }
-function badA() {
-  sfx('bad'); const x = G.x;
-  if (x.rescue) { msg('✘ ' + x.p.name + (x.save == x.p ? ' no logró liberarse.' : ' no logró salvar a ' + x.save.name + '.')); return fin(); }
+async function badA() {
+  sfx('bad'); const x = G.x; await verdict(0);
+  if (x.rescue) { msg('✘ ' + x.p.name + ' no logró liberarse y sigue encarcelado.'); return fin(); }
   if (!G.fail) { G.fail = true; G.bAwake || msg('¡MUCHO OJO! Has despertado a la Bestia.'); }
   msg('✘ ' + x.p.name + ' falló.');
   x.c.deck == 'r' ? appear(x.p, 1) : beast(x.c.b || 2);
   fin();
 }
 function plant() { sfx('bad'); msg('🏳 ' + cu().name + ' se rinde.'); G.fail = true; beast(2); fin(); }
-function passQ() { const n = G.players.length, o = []; for (let i = 1; i < n; i++) { const q = G.players[(G.cur + i) % n]; if (!q.trapped) o.push(q); } G.x.list = o; nextPass(); }
-function nextPass() { const x = G.x; if (!x.list.length) { msg('Nadie supo la respuesta.'); beast(6); return fin(); } x.who = x.list.shift(); x.img = null; x.st = 0; rend(); }
-function passRes(ok) { sfx(ok ? 'ok' : 'bad'); const x = G.x; if (ok) { msg('🤝 ' + x.who.name + ' salvó a ' + x.p.name + '.'); gain(x.p); fin(); } else nextPass(); }
+function passQ() { const n = G.players.length, o = []; for (let i = 1; i < n; i++) { const q = G.players[(G.cur + i) % n]; if (!q.trapped || G.x.rescue) o.push(q); } G.x.list = o; nextPass(); }
+function nextPass() {
+  const x = G.x;
+  if (!x.list.length) { if (x.rescue) msg('Nadie supo la respuesta: ' + x.p.name + ' sigue encarcelado.'); else { msg('Nadie supo la respuesta.'); beast(6); } return fin(); }
+  x.who = x.list.shift(); x.img = null; x.t = ''; x.note = ''; x.shown = 0; x.st = 0; rend();
+}
+async function passRes(ok) {
+  sfx(ok ? 'ok' : 'bad'); const x = G.x; await verdict(ok);
+  if (!ok) return nextPass();
+  if (x.rescue) { msg('🤝 ' + x.who.name + ' respondió bien: ' + x.p.name + ' se libera.'); escape(x.p); } else { msg('🤝 ' + x.who.name + ' salvó a ' + x.p.name + '.'); gain(x.p); }
+  fin();
+}
 
 // ---- Bestia y movimiento
 const LEAP_FAR = 6, LEAP_GAP = 3;
@@ -1285,7 +1417,6 @@ async function fin() {
   if (G.over) {
     if (G.over == 'win') { sfx('win'); confetti(); await sl(1700); G.msgs = []; return endCine(); }
     sfx(G.over);
-    if (G.over == 'win') confetti();
     const w = G.over == 'win';
     ov(`<div class="dlg end"><div class="big">${w ? '🏁' : '👁️'}</div><h2>${w ? '¡Las criaturitas han ganado!' : 'La Bestia atrapó a todos'}</h2><ul>${G.msgs.map(m => '<li>' + m + '</li>').join('')}</ul><button class="btn pri" style="width:100%" onclick="setup()">Nueva partida</button></div>`);
     G.msgs = [];
@@ -1298,7 +1429,6 @@ async function fin() {
 function nxt() {
   clearTimeout(G.tm);
   let t;
-  while (t = G.res.shift()) if (t.trapped && !G.over) { hide(); return rescue(t); }
   if (!G.rd && !G.over && G.cur == G.players.length - 1) {
     G.rd = 1; msg('🔁 Terminó la ronda.');
     if (!G.bAwake) {
@@ -1314,14 +1444,20 @@ function move(p, r) {
   for (let i = 0; i < r && p.step < cap; i++) { p.step++; cells.push(loc(p).join('-')); }
   if (p.step == 24 && G.wall == 0) { G.wall = 1; msg('🧱 ¡Vuelta completa al Nivel 1! Se construyó el 1er muro: ya se puede subir al Nivel 2.'); }
   if (p.step == 36 && G.wall == 1) { G.wall = 2; msg('🧱 ¡Vuelta completa al Nivel 2! Se construyó el 2do muro: ya se puede subir al Nivel 3.'); }
-  G.players.forEach(q => { const [l, i] = loc(q); if (q.trapped && q != p && l && cells.includes(l + '-' + i)) { msg('🔓 ' + p.name + ' liberó a ' + q.name); free(q); } });
+  const [pl, pi] = loc(p);
+  G.players.forEach(q => {
+    if (!q.trapped || q == p) return;
+    const [l, i] = loc(q); if (!l) return;
+    const adj = l == pl && Math.min((i - pi + N[l]) % N[l], (pi - i + N[l]) % N[l]) <= 1;
+    if (cells.includes(l + '-' + i) || adj) { msg('🛟 ' + p.name + ' rescató a ' + q.name + ' sin preguntas.'); release(q); }
+  });
   if (p.step >= 43) G.over = 'win';
 }
 const bloc = s => loc({ cr: [0, 0, 0, 0, 5], step: s });
 function bnext(b) { let n = b + 1; if (n == 25 && G.wall < 1) n = 1; else if (n == 37 && G.wall < 2) n = 25; else if (n == 43) n = 37; return n; }
 function catchAt() {
   const [bl, bj] = bloc(G.bPos);
-  G.players.forEach(q => { const [l, j] = loc(q); if (!q.trapped && l == bl && j == bj) { q.trapped = true; G.res.push(q); msg('⛓️ La Bestia atrapó a ' + q.name); } });
+  G.players.forEach(q => { const [l, j] = loc(q); if (!q.trapped && l == bl && j == bj) { q.trapped = true; q.skip = true; msg('⛓️ La Bestia encarceló a ' + q.name + ': pierde su próximo turno.'); } });
 }
 function arrive(p) {
   const l = loc(p)[0] || 1, sec = secOf(p), i = sec * PER[l], s = l == 1 ? i + 1 : l == 2 ? 25 + (i + 2) % 12 : 37 + (i + 1) % 6;
@@ -1332,7 +1468,6 @@ function beast(n) {
   if (!G.bAwake) arrive(G.x ? G.x.p : cu());
   for (let i = 0; i < n; i++) { G.bPos = bnext(G.bPos); G.bq.push(G.bPos); catchAt(); }
   msg('👁️ La Bestia avanza +' + n);
-  if (G.players.every(q => q.trapped)) G.over = 'lose';
 }
 async function D(a) {
   if (!G || G.busy) return;
@@ -1342,7 +1477,7 @@ async function D(a) {
   if (a == 'mv') move(p, 1);
   if (a == 'm8') move(p, 8);
   if (a == 'bf') beast(2);
-  if (a == 'fr') G.players.forEach(q => q.trapped = false);
+  if (a == 'fr') G.players.forEach(q => { q.trapped = false; q.skip = false; });
   if (a == 'nx') { G.msgs = []; return nxt(); }
   G.msgs = []; await anim(); if (G.over) fin();
 }
@@ -1378,7 +1513,7 @@ async function revive(p) {
   $('#tkl').append(orb);
   const fly = orb.animate([0, .25, .5, .75, 1].map(t => ({ transform: `translate(${x + (u - x) * t}px,${y + (w - y) * t - Math.sin(t * Math.PI) * 110}px) scale(${1 + Math.sin(t * Math.PI) * .6})` })), { duration: 850, easing: 'ease-in-out', fill: 'forwards' });
   const tail = setInterval(() => { const m = new DOMMatrix(getComputedStyle(orb).transform); spark(m.e, m.f, ['#ffe066', '#fff'], 2, 12); }, 90);
-  await fly.finished; clearInterval(tail); orb.remove();
+  try { await fly.finished; } finally { clearInterval(tail); orb.remove(); }
   p.warp = false; p.vis = p.step; g.dataset.v = p.vis; g.style.transition = 'none'; upd(); gone.cancel();
   sfx('ok'); boom(u, w, '#4ecb71', 3.5); spark(u, w, ['#4ecb71', '#a8e063', '#ffe066'], 16, 55);
   await c.animate([{ transform: 'scale(0)' }, { transform: 'translateY(-30px) scale(1.7,1.9)', offset: .5 }, { transform: 'scale(1.4,.7)', offset: .75 }, { transform: 'none' }], { duration: 600 }).finished;
@@ -1464,7 +1599,7 @@ function tokens() {
   G.players.forEach((p, i) => {
     let g = $('#t' + i);
     if (!g) {
-      L.insertAdjacentHTML('beforeend', `<g id="t${i}" class="tk"><g class="in"><ellipse cy="24" rx="19" ry="6" fill="none" stroke="#FFD400" stroke-width="3" opacity="0"/><g transform="translate(0,-6) scale(.95)">${fig(ci(p))}</g><text y="-34" text-anchor="middle" font-size="15"></text></g></g>`);
+      L.insertAdjacentHTML('beforeend', `<g id="t${i}" class="tk"><g class="in"><ellipse cy="24" rx="19" ry="6" fill="none" stroke="#FFD400" stroke-width="3" opacity="0"/><g transform="translate(0,-6) scale(.95)">${fig(ci(p))}</g><g class="cage" opacity="0"><g stroke="#5b5f6b" stroke-width="3" stroke-linecap="round"><line x1="-16" y1="-28" x2="-16" y2="21"/><line x1="-8" y1="-28" x2="-8" y2="21"/><line x1="0" y1="-28" x2="0" y2="21"/><line x1="8" y1="-28" x2="8" y2="21"/><line x1="16" y1="-28" x2="16" y2="21"/><line x1="-20" y1="-28" x2="20" y2="-28" stroke-width="4.5"/><line x1="-20" y1="21" x2="20" y2="21" stroke-width="4.5"/></g><g stroke="#cfd3de" stroke-width="1" opacity=".8"><line x1="-17" y1="-26" x2="-17" y2="19"/><line x1="-9" y1="-26" x2="-9" y2="19"/><line x1="-1" y1="-26" x2="-1" y2="19"/><line x1="7" y1="-26" x2="7" y2="19"/><line x1="15" y1="-26" x2="15" y2="19"/></g></g><text y="-34" text-anchor="middle" font-size="15"></text></g></g>`);
       g = $('#t' + i);
     }
     const [l, ix] = loc(p, p.vis), k = cnt[l + '-' + ix] = (cnt[l + '-' + ix] || 0) + 1, [x, y] = l ? cellXY(l, ix) : [320, 300], c = g.firstChild;
@@ -1473,6 +1608,8 @@ function tokens() {
     c.lastChild.textContent = k0 ? '🔒' : ''; c.lastChild.setAttribute('font-size', 24);
     fg.setAttribute('transform', `translate(0,${k0 ? 4 : -6}) rotate(${k0 ? 90 : 0}) scale(.95)`); fg.style.filter = k0 ? 'grayscale(1)' : '';
     c.firstChild.setAttribute('opacity', i == G.cur ? 1 : 0);
+    const cg = c.children[2], jn = p.trapped && p.vt ? '1' : '0'; cg.setAttribute('opacity', jn);
+    if (g.dataset.j !== jn) { if (jn == '1' && g.dataset.j != null) { cg.animate([{ transform: 'translateY(-46px) scaleY(.3)', opacity: 0 }, { transform: 'translateY(4px) scaleY(1.06)', opacity: 1, offset: .65 }, { transform: 'none', opacity: 1 }], { duration: 480, easing: 'ease-in' }); sfx('brick'); } g.dataset.j = jn; }
     if (g.dataset.v != p.vis) { g.dataset.v = p.vis; if (G.busy) sfx('hop'); c.animate([{ transform: 'scale(1.3,.7)' }, { transform: 'translateY(-34px) scale(1.15,1.4) rotate(-12deg)', offset: .35 }, { transform: 'translateY(-30px) scale(1.3) rotate(12deg)', offset: .65 }, { transform: 'scale(1.4,.65)', offset: .88 }, { transform: 'none' }], { duration: 500, easing: 'ease-in-out' }); }
   });
   let b = $('#tb');
@@ -1526,7 +1663,7 @@ function upd() {
   $('#top').innerHTML = `<div class="chip turn">${av(p.cr, 38)}<div><small>Turno de</small><b>${p.name}</b></div></div><div class="chip"><div><small>Nivel</small><div class="lv">${[1, 2, 3].map(k => `<i class="${k <= l ? 'on' : ''}${k > 1 + G.wv ? ' lock' : ''}">${k}</i>`).join('')}</div></div></div><div class="chip"><div><small>Muros</small><b>🧱 ${G.wall} / 2</b></div></div>` + (G.bAwake ? `<div class="chip${near <= 4 ? ' bad' : ''}"><div><small>Bestia · despierta</small><b>${near < 99 ? 'a ' + near + ' casilla' + (near == 1 ? '' : 's') : 'sin presas libres'}</b></div></div>` : `<div class="chip"><div><small>Bestia</small><b>Dormida 💤</b></div></div>`);
   $('#pls').innerHTML = G.players.map((q, i) => {
     const sc = SEC[secOf(q)], opp = sc[2] != q.cr[3], pc = Math.round(Math.min(q.step, 43) / 43 * 100);
-    return `<div class="pl${i == G.cur ? ' cu' : ''}">${av(q.cr, 46)}<div class="pi"><div class="pn1"><b>${q.name}</b><span class="tag">${q.cr[3] ? '☀️ Cálida' : '❄️ Fría'}</span></div><div class="pt"><span class="tag ${q.trapped ? 'bad' : 'ok'}">${q.trapped ? '⛓ Atrapado' : 'Libre'}</span><span class="tag ${opp ? 'opp' : 'aff'}">${sc[0]} · ${opp ? 'Clima opuesto' : 'Afín'}</span></div><div class="bar" title="Progreso"><i style="width:${pc}%;background:${q.cr[2]}"></i></div></div></div>`;
+    return `<div class="pl${i == G.cur ? ' cu' : ''}">${av(q.cr, 46)}<div class="pi"><div class="pn1"><b>${q.name}</b><span class="tag">${q.cr[3] ? '☀️ Cálida' : '❄️ Fría'}</span></div><div class="pt"><span class="tag ${q.trapped ? 'bad' : 'ok'}">${q.trapped ? (q.skip ? '⛓ Encarcelado · pierde turno' : '⛓ Encarcelado') : 'Libre'}</span><span class="tag ${opp ? 'opp' : 'aff'}">${sc[0]} · ${opp ? 'Clima opuesto' : 'Afín'}</span></div><div class="bar" title="Progreso"><i style="width:${pc}%;background:${q.cr[2]}"></i></div></div></div>`;
   }).join('');
   const tile = i => {
     const h = SEC[i], here = G.players.filter(q => { const [l, j] = loc(q, q.vis); return l && Math.floor(j / PER[l]) == i; });
